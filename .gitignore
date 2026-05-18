@@ -1,0 +1,4 @@
+*.exe
+paged_flash_attn
+.claude/
+.vscode/
