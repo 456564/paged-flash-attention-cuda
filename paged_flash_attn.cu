@@ -3,7 +3,9 @@
 #include <cuda_runtime.h>  // cudaMalloc, cudaMemcpy, cudaFree
 #include <cuda_fp16.h>     // half, __float2half
 #include <cmath>           // sqrt, exp, expf
+#include <algorithm>       // std::random_shuffle
 #include <chrono>          // high_resolution_clock for timing
+#include <algorithm>
 
 constexpr int SEQ_LEN  = 256;
 constexpr int HEAD_DIM = 64;
@@ -215,21 +217,24 @@ int main() {
     }
 
     block_table_h = new int[num_blocks];
-    for (int i = 0; i < num_blocks; i++) {
-        block_table_h[i] = i;  // 顺序映射，逻辑页 i → 物理 block i
-    }
-    // 物理 block 0 到 15，每个 block 内部循环填充
-    for (int b = 0; b < num_blocks; b++) {
-        for (int h = 0; h < N_KV_HEADS; h++) {
-            for (int t = 0; t < BLOCK_SIZE; t++) {
-                for (int d = 0; d < HEAD_DIM; d++) {
-                    // K 区：前半
-                    int k_idx = (b * N_KV_HEADS + h) * BLOCK_SIZE * HEAD_DIM
-                            + t * HEAD_DIM + d;
-                    kv_cache_h[k_idx] = ((float)rand() / RAND_MAX - 0.5f) * 0.1f;
-                    // V 区：后半
-                    kv_cache_h[k_idx + pool_half_size_f] = ((float)rand() / RAND_MAX - 0.5f) * 0.1f;
-                }
+    for (int i = 0; i < num_blocks; i++)
+        block_table_h[i] = i;
+    std::random_shuffle(block_table_h, block_table_h + num_blocks);
+
+    printf("block_table (shuffle): ");
+    for (int i = 0; i < num_blocks; i++) printf("%d ", block_table_h[i]);
+    printf("\n");
+
+    // 按逻辑 token 填充 kv_cache：和 kernel 查表方式一致
+    for (int h = 0; h < N_KV_HEADS; h++) {
+        for (int tok = 0; tok < SEQ_LEN; tok++) {
+            int block_idx = block_table_h[tok / BLOCK_SIZE];
+            int offset_in_block = tok % BLOCK_SIZE;
+            int k_idx = (block_idx * N_KV_HEADS + h) * BLOCK_SIZE * HEAD_DIM
+                      + offset_in_block * HEAD_DIM;
+            for (int d = 0; d < HEAD_DIM; d++) {
+                kv_cache_h[k_idx + d] = ((float)rand() / RAND_MAX - 0.5f) * 0.1f;
+                kv_cache_h[k_idx + pool_half_size_f + d] = ((float)rand() / RAND_MAX - 0.5f) * 0.1f;
             }
         }
     }
