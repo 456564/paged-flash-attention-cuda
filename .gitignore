@@ -1,4 +1,6 @@
 *.exe
 paged_flash_attn
+*.ncu-rep
+*.csv
 .claude/
 .vscode/
